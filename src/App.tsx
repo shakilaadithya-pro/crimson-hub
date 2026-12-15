@@ -80,9 +80,11 @@ export default function App() {
   const [uploadUrl, setUploadUrl] = useState(
     'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'
   );
+  const [uploadVideoFile, setUploadVideoFile] = useState<File | null>(null);
   const [uploadThumb, setUploadThumb] = useState(
     'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=800&q=80'
   );
+  const [uploadThumbFile, setUploadThumbFile] = useState<File | null>(null);
   const [uploadDesc, setUploadDesc] = useState('');
 
   useEffect(() => {
@@ -168,6 +170,14 @@ export default function App() {
   const handleUploadSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadTitle.trim()) return;
+
+    const finalVideoUrl = uploadVideoFile
+      ? URL.createObjectURL(uploadVideoFile)
+      : uploadUrl;
+    const finalThumbUrl = uploadThumbFile
+      ? URL.createObjectURL(uploadThumbFile)
+      : uploadThumb;
+
     const newVideo: VideoItem = {
       id: `v_${Date.now()}`,
       title: uploadTitle.trim(),
@@ -181,8 +191,8 @@ export default function App() {
       uploadedAt: 'Just now',
       category: uploadCategory,
       tags: ['new', uploadCategory.toLowerCase()],
-      thumbnail: uploadThumb,
-      videoUrl: uploadUrl,
+      thumbnail: finalThumbUrl,
+      videoUrl: finalVideoUrl,
       quality: '4K',
       description: uploadDesc || 'Uploaded via CrimsonHub Studio.',
       comments: [],
@@ -191,6 +201,8 @@ export default function App() {
     setShowUploadModal(false);
     setUploadTitle('');
     setUploadDesc('');
+    setUploadVideoFile(null);
+    setUploadThumbFile(null);
     setActiveVideoId(newVideo.id);
     showToast('Video published!');
   };
@@ -664,19 +676,49 @@ export default function App() {
                 </select>
               </div>
               <div className="form-group">
-                <label>Video Stream URL (MP4)</label>
+                <label>Upload Video File (MP4, WebM, MOV)</label>
+                <input
+                  type="file"
+                  accept="video/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setUploadVideoFile(file);
+                    if (file && !uploadTitle.trim()) {
+                      setUploadTitle(file.name.replace(/\.[^/.]+$/, ''));
+                    }
+                  }}
+                />
+                {uploadVideoFile && (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--accent-red)' }}>
+                    Selected: {uploadVideoFile.name} ({(uploadVideoFile.size / (1024 * 1024)).toFixed(1)} MB)
+                  </span>
+                )}
+              </div>
+              <div className="form-group">
+                <label>Or Video Stream URL (optional if file selected)</label>
                 <input
                   type="url"
-                  required
+                  required={!uploadVideoFile}
                   value={uploadUrl}
                   onChange={(e) => setUploadUrl(e.target.value)}
                 />
               </div>
               <div className="form-group">
-                <label>Thumbnail URL</label>
+                <label>Upload Thumbnail Image (optional)</label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setUploadThumbFile(file);
+                  }}
+                />
+              </div>
+              <div className="form-group">
+                <label>Or Thumbnail URL</label>
                 <input
                   type="url"
-                  required
+                  required={!uploadThumbFile}
                   value={uploadThumb}
                   onChange={(e) => setUploadThumb(e.target.value)}
                 />
