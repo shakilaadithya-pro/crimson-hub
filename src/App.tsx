@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import {
   CheckCircle2,
   Flame,
   Heart,
   LogIn,
+  LogOut,
   Plus,
   Search,
   Share2,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react';
 import './App.css';
 import { CATEGORIES, INITIAL_VIDEOS } from './data/videos';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { SortOption, VideoItem } from './types';
 
 type NavTab = 'home' | 'videos' | 'categories' | 'favorites' | 'history' | 'subscriptions';
@@ -75,6 +78,14 @@ export default function App() {
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [user, setUser] = useState<User | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState('4K Ultra HD');
   const [uploadUrl, setUploadUrl] = useState(
@@ -90,6 +101,22 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('cs_favorites', JSON.stringify(favorites));
   }, [favorites]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      setUser(data.session?.user ?? null);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (session?.user) {
+        setShowAuthModal(false);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('cs_likes', JSON.stringify(likedIds));
@@ -165,6 +192,71 @@ export default function App() {
       )
     );
     setCommentText('');
+  };
+
+  const handleUploadClick = () => {
+    if (!user) {
+      setAuthMode('login');
+      setAuthError(null);
+      setShowAuthModal(true);
+      showToast('Please log in or create an account to upload videos');
+      return;
+    }
+    setShowUploadModal(true);
+  };
+
+  const handleEmailAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) {
+      setAuthError('Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env');
+      return;
+    }
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      if (authMode === 'signup') {
+        const { error } = await supabase.auth.signUp({
+          email: authEmail.trim(),
+          password: authPassword,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (error) throw error;
+        showToast('Verification email sent! Check your inbox to verify your account.');
+        setShowAuthModal(false);
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: authEmail.trim(),
+          password: authPassword,
+        });
+        if (error) throw error;
+        showToast('Signed in successfully');
+        setShowAuthModal(false);
+      }
+    } catch (err: unknown) {
+      setAuthError(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleGoogleAuth = async () => {
+    if (!supabase) {
+      setAuthError('Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env');
+      return;
+    }
+    setAuthError(null);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) setAuthError(error.message);
+  };
+
+  const handleSignOut = async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setUser(null);
+    showToast('Signed out');
   };
 
   const handleUploadSubmit = (e: React.FormEvent) => {
@@ -312,7 +404,7 @@ export default function App() {
         </form>
 
         <div className="header-actions">
-          <button className="btn-outline" onClick={() => setShowUploadModal(true)}>
+          <button className="btn-outline" onClick={handleUploadClick}>
             <Upload size={15} />
             <span>Upload</span>
           </button>
@@ -322,13 +414,28 @@ export default function App() {
           >
             <span>Premium</span>
           </button>
-          <button
-            className="btn-outline hide-mobile"
-            onClick={() => showToast('Signed in as Guest')}
-          >
-            <LogIn size={15} />
-            <span>Log In</span>
-          </button>
+          {user ? (
+            <button
+              className="btn-outline hide-mobile"
+              onClick={handleSignOut}
+              title={user.email ?? 'Signed in'}
+            >
+              <LogOut size={15} />
+              <span>{user.email?.split('@')[0] ?? 'Account'}</span>
+            </button>
+          ) : (
+            <button
+              className="btn-outline hide-mobile"
+              onClick={() => {
+                setAuthMode('login');
+                setAuthError(null);
+                setShowAuthModal(true);
+              }}
+            >
+              <LogIn size={15} />
+              <span>Log In</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -736,6 +843,155 @@ export default function App() {
                 Publish Video
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Auth Modal (Email Verification & Google OAuth) */}
+      {showAuthModal && (
+        <div className="modal-backdrop" onClick={() => setShowAuthModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{authMode === 'login' ? 'Log In to CrimsonHub' : 'Create Account'}</h2>
+              <button onClick={() => setShowAuthModal(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body">
+              {!isSupabaseConfigured && (
+                <div
+                  style={{
+                    background: 'rgba(229, 9, 20, 0.12)',
+                    border: '1px solid var(--accent-red)',
+                    padding: '10px 12px',
+                    borderRadius: '4px',
+                    fontSize: '0.82rem',
+                    marginBottom: '12px',
+                  }}
+                >
+                  Supabase keys not set yet. Add <code>VITE_SUPABASE_URL</code> and{' '}
+                  <code>VITE_SUPABASE_ANON_KEY</code> to <code>.env</code>.
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ width: '100%', justifyContent: 'center', marginBottom: '12px' }}
+                onClick={handleGoogleAuth}
+              >
+                <span>Continue with Google</span>
+              </button>
+
+              <div
+                style={{
+                  textAlign: 'center',
+                  fontSize: '0.78rem',
+                  color: 'var(--text-muted)',
+                  marginBottom: '12px',
+                }}
+              >
+                or use email
+              </div>
+
+              <form onSubmit={handleEmailAuth}>
+                <div className="form-group">
+                  <label>Email</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="Minimum 6 characters"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                  />
+                </div>
+                {authError && (
+                  <div
+                    style={{
+                      color: '#ff6b6b',
+                      fontSize: '0.82rem',
+                      marginBottom: '10px',
+                    }}
+                  >
+                    {authError}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="btn-red"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  disabled={authLoading}
+                >
+                  {authLoading
+                    ? 'Please wait...'
+                    : authMode === 'login'
+                    ? 'Log In'
+                    : 'Create Account (Email Verification)'}
+                </button>
+              </form>
+
+              <div
+                style={{
+                  marginTop: '14px',
+                  textAlign: 'center',
+                  fontSize: '0.84rem',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                {authMode === 'login' ? (
+                  <>
+                    Don&apos;t have an account?{' '}
+                    <button
+                      type="button"
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--accent-red)',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                      onClick={() => {
+                        setAuthMode('signup');
+                        setAuthError(null);
+                      }}
+                    >
+                      Create Account
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    Already have an account?{' '}
+                    <button
+                      type="button"
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--accent-red)',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                      onClick={() => {
+                        setAuthMode('login');
+                        setAuthError(null);
+                      }}
+                    >
+                      Log In
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
