@@ -1,0 +1,11 @@
+name = "crimson-hub"
+compatibility_date = "2024-11-01"
+pages_build_output_dir = "dist"
+
+[[r2_buckets]]
+binding = "VIDEOS_BUCKET"
+bucket_name = "crimson-hub-videos"
+
+[vars]
+R2_PUBLIC_URL = "https://pub-95b2b20bbf174376b16aaa3b317d1c9f.r2.dev"
+SUPABASE_URL = "https://xgyscnwrbvjnvfozxddl.supabase.co"

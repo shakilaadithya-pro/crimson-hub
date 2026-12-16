@@ -259,22 +259,63 @@ export default function App() {
     showToast('Signed out');
   };
 
-  const handleUploadSubmit = (e: React.FormEvent) => {
+  const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uploadTitle.trim()) return;
+    if (!uploadTitle.trim() || !user) return;
 
-    const finalVideoUrl = uploadVideoFile
+    let finalVideoUrl = uploadVideoFile
       ? URL.createObjectURL(uploadVideoFile)
       : uploadUrl;
-    const finalThumbUrl = uploadThumbFile
+    let finalThumbUrl = uploadThumbFile
       ? URL.createObjectURL(uploadThumbFile)
       : uploadThumb;
+
+    if (uploadVideoFile && supabase) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (token) {
+          const formData = new FormData();
+          formData.append('video', uploadVideoFile);
+          if (uploadThumbFile) formData.append('thumbnail', uploadThumbFile);
+
+          const res = await fetch('/api/upload', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+            body: formData,
+          });
+          if (res.ok) {
+            const uploaded = (await res.json()) as {
+              videoUrl: string;
+              thumbnailUrl?: string | null;
+            };
+            finalVideoUrl = uploaded.videoUrl;
+            if (uploaded.thumbnailUrl) finalThumbUrl = uploaded.thumbnailUrl;
+          }
+        }
+      } catch {
+        // Fallback to local object URL in local dev without Pages Functions
+      }
+    }
+
+    if (supabase) {
+      await supabase.from('videos').insert({
+        user_id: user.id,
+        title: uploadTitle.trim(),
+        description: uploadDesc || 'Uploaded via CrimsonHub Studio.',
+        category: uploadCategory,
+        tags: ['new', uploadCategory.toLowerCase()],
+        playback_url: finalVideoUrl,
+        thumbnail_url: finalThumbUrl,
+        status: 'pending',
+      });
+    }
 
     const newVideo: VideoItem = {
       id: `v_${Date.now()}`,
       title: uploadTitle.trim(),
-      creator: 'YourChannel',
-      creatorAvatar: 'YC',
+      creator: user.email?.split('@')[0] ?? 'YourChannel',
+      creatorAvatar: (user.email?.[0] ?? 'Y').toUpperCase(),
       subscribers: '1',
       views: 1,
       likes: 1,
