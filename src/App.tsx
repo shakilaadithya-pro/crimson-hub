@@ -19,7 +19,7 @@ import { CATEGORIES, INITIAL_VIDEOS } from './data/videos';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { SortOption, VideoItem } from './types';
 
-type NavTab = 'home' | 'videos' | 'categories' | 'favorites' | 'history' | 'subscriptions';
+type NavTab = 'home' | 'videos' | 'categories' | 'favorites' | 'history' | 'subscriptions' | 'admin';
 
 function formatViews(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -85,6 +85,11 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+
+  const [videoStatuses, setVideoStatuses] = useState<
+    Record<string, 'approved' | 'pending' | 'rejected'>
+  >({});
+  const [adminFilter, setAdminFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadCategory, setUploadCategory] = useState('4K Ultra HD');
@@ -406,6 +411,7 @@ export default function App() {
     { id: 'subscriptions', label: 'Channels' },
     { id: 'favorites', label: `Favorites (${favorites.length})` },
     { id: 'history', label: 'History' },
+    { id: 'admin', label: 'Admin' },
   ];
 
   return (
@@ -671,6 +677,158 @@ export default function App() {
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        ) : activeTab === 'admin' ? (
+          <div style={{ padding: '16px 0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <h2 style={{ margin: 0 }}>Admin Moderation Panel</h2>
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                {user ? `Signed in as ${user.email}` : 'Demo Admin View (Sign in for Supabase sync)'}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                gap: 12,
+                marginBottom: 20,
+              }}
+            >
+              {[
+                { label: 'Total Videos', value: videos.length },
+                {
+                  label: 'Approved',
+                  value: videos.filter((v) => (videoStatuses[v.id] ?? 'approved') === 'approved').length,
+                },
+                {
+                  label: 'Pending',
+                  value: videos.filter((v) => (videoStatuses[v.id] ?? 'approved') === 'pending').length,
+                },
+                {
+                  label: 'Rejected',
+                  value: videos.filter((v) => (videoStatuses[v.id] ?? 'approved') === 'rejected').length,
+                },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  style={{
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 6,
+                    padding: '14px 16px',
+                  }}
+                >
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{stat.label}</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 800, marginTop: 4 }}>{stat.value}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="category-strip" style={{ marginBottom: 16 }}>
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((status) => (
+                <button
+                  key={status}
+                  className={`cat-chip ${adminFilter === status ? 'active' : ''}`}
+                  onClick={() => setAdminFilter(status)}
+                >
+                  {status.toUpperCase()}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {videos
+                .filter((v) => {
+                  const st = videoStatuses[v.id] ?? 'approved';
+                  return adminFilter === 'all' ? true : st === adminFilter;
+                })
+                .map((v) => {
+                  const status = videoStatuses[v.id] ?? 'approved';
+                  return (
+                    <div
+                      key={v.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        background: 'var(--bg-card)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: 6,
+                        padding: 10,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
+                        <img
+                          src={v.thumbnail}
+                          alt={v.title}
+                          style={{ width: 96, height: 54, objectFit: 'cover', borderRadius: 4 }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{v.title}</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            {v.creator} • {v.category} • {formatViews(v.views)} views
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            padding: '3px 8px',
+                            borderRadius: 4,
+                            background:
+                              status === 'approved'
+                                ? 'rgba(34,197,94,0.18)'
+                                : status === 'pending'
+                                ? 'rgba(234,179,8,0.18)'
+                                : 'rgba(229,9,20,0.2)',
+                            color:
+                              status === 'approved'
+                                ? '#4ade80'
+                                : status === 'pending'
+                                ? '#facc15'
+                                : '#ff6b6b',
+                          }}
+                        >
+                          {status.toUpperCase()}
+                        </span>
+                        <button
+                          className="btn-outline"
+                          onClick={() => {
+                            setVideoStatuses((prev) => ({ ...prev, [v.id]: 'approved' }));
+                            showToast(`Approved "${v.title}"`);
+                          }}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          className="btn-outline"
+                          onClick={() => {
+                            setVideoStatuses((prev) => ({ ...prev, [v.id]: 'rejected' }));
+                            showToast(`Rejected "${v.title}"`);
+                          }}
+                        >
+                          Reject
+                        </button>
+                        <button
+                          className="btn-red"
+                          onClick={() => {
+                            setVideos((prev) => prev.filter((item) => item.id !== v.id));
+                            showToast(`Deleted "${v.title}"`);
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           </div>
         ) : (
